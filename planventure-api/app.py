@@ -1,56 +1,129 @@
-from os import environ
-from datetime import timedelta
-from flask import Flask, jsonify
-from flask_cors import CORS
-from flask_sqlalchemy import SQLAlchemy
-from flask_jwt_extended import JWTManager
+from flask import Flask, jsonify, request
 from dotenv import load_dotenv
 from sqlalchemy import text
+from flask_cors import CORS
+from flask_jwt_extended import (
+    get_jwt_identity,
+    jwt_required
+)
+from config import Config
+from extensions import db
+from jwt_service import (
+    init_jwt,
+    generate_access_token,
+    generate_tokens,
+    revoke_token,
+    get_current_user_id,
+)
+
+app = Flask(__name__)
 
 # Load environment variables
 load_dotenv()
 
-# Initialize SQLAlchemy
-db = SQLAlchemy()
+# Load configuration from Config class
+app.config.from_object(Config)
 
-def create_app():
-    app = Flask(__name__)
+# Configure CORS
+CORS(
+    app,
+    resources={r"/*": {"origins": app.config["CORS_ORIGINS"]}},
+    supports_credentials=app.config["CORS_SUPPORTS_CREDENTIALS"],
+)
 
-    # Configure CORS
-    # CORS(app, 
-    #      resources={r"/*": {
-    #          "origins": Config.CORS_ORIGINS,
-    #          "methods": Config.CORS_METHODS,
-    #          "allow_headers": Config.CORS_HEADERS,
-    #          "supports_credentials": Config.CORS_SUPPORTS_CREDENTIALS
-    #      }})
+# Configure SQLAlchemy
+db.init_app(app)
 
-    # Configure SQLAlchemy
-    app.config['SQLALCHEMY_DATABASE_URI'] = environ.get('DATABASE_URL', 'sqlite:///planventure.db')
-    app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
- 
-    # Initialize extensions
-    db.init_app(app)
+# Configure JWT
+init_jwt(app)
 
-    @app.route('/')
-    def home():
-        return jsonify({"message": "Welcome to PlanVenture API"})
+@app.route('/')
+def home():
+    return jsonify({"message": "Welcome to PlanVenture API"})
 
-    @app.route('/health')
-    def health_check():
-        try:
-            db.session.execute(text("SELECT 1"))
-            db_status = "connected"
-        except Exception as e:
-            db_status = "disconnected"
-            print(f"Error initializing database: {str(e)}")
+@app.route('/health')
+def health_check():
+    try:
+        db.session.execute(text("SELECT 1"))
+        db_status = "connected"
+    except Exception as e:
+        print(f"Error initializing database: {str(e)}")
+        db_status = "disconnected"
+    return jsonify({"status": "healthy", "database": db_status})
+
+# db must be completely initialized before importing User
+from models.user import User
+
+@app.route('/register', methods=['POST'])
+def register():
+    """Register a new user account."""
+    try:
+        email = request.json.get('email')
+        password = request.json.get('password')
+        
+        if not email or not password:
+            return jsonify({'error': 'Email and password are required'}), 400
+        
+        # Check if user already exists
+        if User.query.filter_by(email=email.strip().lower()).first():
+            return jsonify({'error': 'User with this email already exists'}), 409
+        
+        # Create new user (validates email and password)
+        new_user = User(email=email, password=password)
+        db.session.add(new_user)
+        db.session.commit()
+        
+        # Generate tokens for the new user
+        access_token, refresh_token = generate_tokens(new_user.id)
         return jsonify({
-            "status": "healthy",
-            "database": db_status
-        })
+            'id': new_user.id,
+            'email': new_user.email,
+            'access_token': access_token,
+            'refresh_token': refresh_token
+        }), 201
+    except ValueError as e:
+        # Validation errors from User model
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': 'An error occurred during registration'}), 500
+
+@app.route('/login', methods=['POST'])
+def login():
+    email = request.json.get('email')
+    password = request.json.get('password')
     
-    return app
+    user = User.query.filter_by(email=email).first()
+    if user and user.check_password(password):
+        access_token, refresh_token = generate_tokens(user.id)
+        return jsonify({
+            'access_token': access_token,
+            'refresh_token': refresh_token
+        }), 200
+    return jsonify({'error': 'Invalid credentials'}), 401
+
+# Protected route example
+@app.route('/protected')
+@jwt_required()
+def protected():
+    current_user_id = get_current_user_id()
+    return jsonify({'user_id': current_user_id}), 200
+
+# Logout route example
+@app.route('/logout', methods=['POST'])
+@jwt_required()
+def logout():
+    revoke_token()
+    return jsonify({'message': 'Successfully logged out'}), 200
+
+# Refresh token route example
+@app.route('/refresh', methods=['POST'])
+@jwt_required(refresh=True)
+def refresh():
+    current_user_id = get_jwt_identity()
+    new_access_token = generate_access_token(current_user_id)
+    return jsonify({'access_token': new_access_token}), 200
+
 
 if __name__ == '__main__':
-    app = create_app()
     app.run(debug=True)

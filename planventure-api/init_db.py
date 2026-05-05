@@ -1,7 +1,8 @@
-from datetime import date
 from app import app, db
 from models.user import User
 from models.trip import Trip
+
+from datetime import date
 
 def init_db():
     """Initialize the database and create all tables with sample data."""
@@ -11,7 +12,7 @@ def init_db():
         print("Database tables created successfully!")
 
         # Check if admin user exists
-        admin_email = "admin_1@planventure.com"
+        admin_email = "admin_4@planventure.com"
         if not User.query.filter_by(email=admin_email).first():
             # Create admin user
             admin = User(

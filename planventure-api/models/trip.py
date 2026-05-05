@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from app import db
+from extensions import db
 
 class Trip(db.Model):
     __tablename__ = 'trips'
