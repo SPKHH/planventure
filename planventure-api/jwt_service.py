@@ -1,4 +1,4 @@
-from flask import jsonify
+from flask import current_app, jsonify
 from flask_jwt_extended import (
     create_access_token,
     create_refresh_token,
@@ -41,6 +41,9 @@ def expired_token_callback(jwt_header, jwt_payload):
 @jwt.invalid_token_loader
 def invalid_token_callback(error):
     """Handle invalid tokens."""
+    if current_app.debug:
+        current_app.logger.warning("Invalid JWT token: %s", error)
+
     return jsonify(
         {
             "status": "error",
@@ -65,11 +68,11 @@ def missing_token_callback(error):
 def generate_tokens(user_id):
     """Generate access and refresh tokens for a user."""
     access_token = create_access_token(
-        identity=user_id,
+        identity=str(user_id),
         additional_claims={"type": "access"},
     )
     refresh_token = create_refresh_token(
-        identity=user_id,
+        identity=str(user_id),
         additional_claims={"type": "refresh"},
     )
     return access_token, refresh_token
@@ -77,7 +80,7 @@ def generate_tokens(user_id):
 
 def generate_access_token(user_id):
     """Generate a new access token for a user."""
-    return create_access_token(identity=user_id)
+    return create_access_token(identity=str(user_id))
 
 
 def revoke_token():
@@ -95,6 +98,7 @@ def get_current_user_id():
     """Get the current user's ID from the JWT token."""
     try:
         verify_jwt_in_request()
-        return get_jwt_identity()
+        identity = get_jwt_identity()
+        return identity
     except Exception:
         return None

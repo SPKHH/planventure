@@ -7,6 +7,7 @@ from flask_jwt_extended import (
     jwt_required
 )
 from config import Config
+from blueprints.trips import trips_bp
 from extensions import db
 from jwt_service import (
     init_jwt,
@@ -19,7 +20,7 @@ from jwt_service import (
 app = Flask(__name__)
 
 # Load environment variables
-load_dotenv()
+load_dotenv() # was passiert damit?
 
 # Load configuration from Config class
 app.config.from_object(Config)
@@ -27,7 +28,13 @@ app.config.from_object(Config)
 # Configure CORS
 CORS(
     app,
-    resources={r"/*": {"origins": app.config["CORS_ORIGINS"]}},
+    resources={
+        r"/*": {
+            "origins": app.config["CORS_ORIGINS"],
+            "methods": app.config["CORS_METHODS"],
+            "allow_headers": app.config["CORS_HEADERS"],
+        }
+    },
     supports_credentials=app.config["CORS_SUPPORTS_CREDENTIALS"],
 )
 
@@ -36,6 +43,9 @@ db.init_app(app)
 
 # Configure JWT
 init_jwt(app)
+
+# Register blueprints
+app.register_blueprint(trips_bp)
 
 @app.route('/')
 def home():
@@ -97,6 +107,7 @@ def login():
     if user and user.check_password(password):
         access_token, refresh_token = generate_tokens(user.id)
         return jsonify({
+            'message': 'Login successful',
             'access_token': access_token,
             'refresh_token': refresh_token
         }), 200
